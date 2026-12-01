@@ -7,18 +7,18 @@ works on any Linux runner with `bash`, `curl`, `jq` and `docker`.
 ## What Covalience gives you
 
 - A **license key** — one secret, issued once. Store it as a CI secret.
-- The **broker URL**.
+- The **auth URL**.
 
 ## Secrets to configure in your CI
 
 | Name | What it is |
 |---|---|
-| `COV_LICENSE_KEY` | The license key Covalience issued you |
-| `COV_BROKER_URL` | The broker URL Covalience gave you |
+| `RR_LICENSE_KEY` | The license key Covalience issued you |
+| `RR_AUTH_URL` | The auth URL Covalience gave you |
 | `TEST_BASE_URL` | Your application under test |
-| `COV_ROLE_CREDENTIALS` | Contents of `role_credentials.json` (the test accounts) |
+| `RR_ROLE_CREDENTIALS` | Contents of `role_credentials.json` (the test accounts) |
 
-`COV_ROLE_CREDENTIALS` holds your own test-account credentials and MFA seeds —
+`RR_ROLE_CREDENTIALS` holds your own test-account credentials and MFA seeds —
 keep it in your secret store, never in the repo.
 
 ## Add the runner
@@ -59,10 +59,10 @@ jobs:
       - uses: actions/checkout@v4
       - run: ci/run-e2e.sh
         env:
-          COV_BROKER_URL:      ${{ secrets.COV_BROKER_URL }}
-          COV_LICENSE_KEY:     ${{ secrets.COV_LICENSE_KEY }}
+          RR_AUTH_URL:      ${{ secrets.RR_AUTH_URL }}
+          RR_LICENSE_KEY:     ${{ secrets.RR_LICENSE_KEY }}
           TEST_BASE_URL:       ${{ secrets.TEST_BASE_URL }}
-          COV_ROLE_CREDENTIALS: ${{ secrets.COV_ROLE_CREDENTIALS }}
+          RR_ROLE_CREDENTIALS: ${{ secrets.RR_ROLE_CREDENTIALS }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -83,7 +83,7 @@ e2e:
     paths: [e2e-results/]
     reports:
       junit: e2e-results/junit.xml
-  # COV_* and TEST_BASE_URL set as masked CI/CD variables
+  # RR_* and TEST_BASE_URL set as masked CI/CD variables
 ```
 
 ### Bitbucket Pipelines
@@ -97,7 +97,7 @@ pipelines:
           - apt-get update && apt-get install -y jq
           - bash ci/run-e2e.sh
         artifacts: [e2e-results/**]
-  # COV_* and TEST_BASE_URL set as repository variables (secured)
+  # RR_* and TEST_BASE_URL set as repository variables (secured)
 ```
 
 ### Azure Pipelines
@@ -107,10 +107,10 @@ pool: { vmImage: ubuntu-latest }
 steps:
   - bash: ci/run-e2e.sh
     env:
-      COV_BROKER_URL:       $(COV_BROKER_URL)
-      COV_LICENSE_KEY:      $(COV_LICENSE_KEY)
+      RR_AUTH_URL:       $(RR_AUTH_URL)
+      RR_LICENSE_KEY:      $(RR_LICENSE_KEY)
       TEST_BASE_URL:        $(TEST_BASE_URL)
-      COV_ROLE_CREDENTIALS: $(COV_ROLE_CREDENTIALS)
+      RR_ROLE_CREDENTIALS: $(RR_ROLE_CREDENTIALS)
   - task: PublishTestResults@2
     condition: always()
     inputs:
@@ -124,11 +124,11 @@ Set these as environment variables to change behaviour:
 
 | Variable | Default | Values |
 |---|---|---|
-| `COV_TEST_MODE` | `regression` | `story`, `smoke`, `regression` |
-| `COV_IMAGE_TAG` | `stable` | any published tag |
-| `COV_RESULTS_DIR` | `./e2e-results` | any path |
+| `RR_TEST_MODE` | `regression` | `story`, `smoke`, `regression` |
+| `RR_IMAGE_TAG` | `stable` | any published tag |
+| `RR_RESULTS_DIR` | `./e2e-results` | any path |
 | `TEST_BROWSERS` | `chromium` | `chromium`, `firefox`, `webkit` (comma-separated) |
-| `COV_ROLE_CREDENTIALS_FILE` | — | path to a file, instead of inline `COV_ROLE_CREDENTIALS` |
+| `RR_ROLE_CREDENTIALS_FILE` | — | path to a file, instead of inline `RR_ROLE_CREDENTIALS` |
 
 ## Results
 
@@ -142,5 +142,5 @@ it (shown above) to get pass/fail per test in the native UI.
   service (shown above).
 - The pull credential the runner receives is **short-lived (\~1 hour)** and
   scoped to your repository only.
-- Pin `COV_IMAGE_TAG` to a specific version instead of `stable` if you want to
+- Pin `RR_IMAGE_TAG` to a specific version instead of `stable` if you want to
   control exactly when you pick up a new release.

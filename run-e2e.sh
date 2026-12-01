@@ -8,33 +8,33 @@
 # runner (GitHub Actions, GitLab, Bitbucket, Azure Pipelines, …). It needs only
 # bash, curl, jq and docker.
 #
-# It asks the broker for short-lived pull credentials using the client's license
+# It asks the auth service for short-lived pull credentials using the client's license
 # key, logs in, pulls the client's image, and runs the tests — writing a JUnit
 # report to a results folder the CI can publish.
 #
 # Required environment:
-#   COV_BROKER_URL        the broker Function URL
-#   COV_LICENSE_KEY       the license key issued to this client
+#   RR_AUTH_URL        the auth Function URL
+#   RR_LICENSE_KEY       the license key issued to this client
 #   TEST_BASE_URL         the application under test
-#   COV_ROLE_CREDENTIALS      role_credentials.json content (inline JSON), OR
-#   COV_ROLE_CREDENTIALS_FILE path to a role_credentials.json file
+#   RR_ROLE_CREDENTIALS      role_credentials.json content (inline JSON), OR
+#   RR_ROLE_CREDENTIALS_FILE path to a role_credentials.json file
 #
 # Optional environment:
-#   COV_TEST_MODE     story | smoke | regression   (default: regression)
-#   COV_IMAGE_TAG     image tag to pull             (default: stable)
-#   COV_RESULTS_DIR   where JUnit lands on the host (default: ./e2e-results)
-#   COV_TEST_ARGS     extra args passed to the test command
+#   RR_TEST_MODE     story | smoke | regression   (default: regression)
+#   RR_IMAGE_TAG     image tag to pull             (default: stable)
+#   RR_RESULTS_DIR   where JUnit lands on the host (default: ./e2e-results)
+#   RR_TEST_ARGS     extra args passed to the test command
 #   TEST_BROWSERS     chromium | firefox | webkit (comma-separated)
 set -euo pipefail
 
 # ---- inputs ----------------------------------------------------------------
-: "${COV_BROKER_URL:?set COV_BROKER_URL (the broker Function URL)}"
-: "${COV_LICENSE_KEY:?set COV_LICENSE_KEY}"
+: "${RR_AUTH_URL:?set RR_AUTH_URL (the auth Function URL)}"
+: "${RR_LICENSE_KEY:?set RR_LICENSE_KEY}"
 : "${TEST_BASE_URL:?set TEST_BASE_URL (the application under test)}"
 
-IMAGE_TAG="${COV_IMAGE_TAG:-stable}"
-TEST_MODE="${COV_TEST_MODE:-regression}"
-RESULTS_DIR="${COV_RESULTS_DIR:-$PWD/e2e-results}"
+IMAGE_TAG="${RR_IMAGE_TAG:-stable}"
+TEST_MODE="${RR_TEST_MODE:-regression}"
+RESULTS_DIR="${RR_RESULTS_DIR:-$PWD/e2e-results}"
 
 for bin in curl jq docker; do
   command -v "$bin" >/dev/null 2>&1 || { echo "ERROR: missing dependency: $bin" >&2; exit 1; }
@@ -42,15 +42,15 @@ done
 
 # role_credentials.json: inline JSON or an existing file.
 TMP_FILES=()
-if [ -n "${COV_ROLE_CREDENTIALS_FILE:-}" ]; then
-  ROLE_CREDS_FILE="$COV_ROLE_CREDENTIALS_FILE"
-  [ -f "$ROLE_CREDS_FILE" ] || { echo "ERROR: COV_ROLE_CREDENTIALS_FILE not found: $ROLE_CREDS_FILE" >&2; exit 1; }
-elif [ -n "${COV_ROLE_CREDENTIALS:-}" ]; then
+if [ -n "${RR_ROLE_CREDENTIALS_FILE:-}" ]; then
+  ROLE_CREDS_FILE="$RR_ROLE_CREDENTIALS_FILE"
+  [ -f "$ROLE_CREDS_FILE" ] || { echo "ERROR: RR_ROLE_CREDENTIALS_FILE not found: $ROLE_CREDS_FILE" >&2; exit 1; }
+elif [ -n "${RR_ROLE_CREDENTIALS:-}" ]; then
   ROLE_CREDS_FILE="$(mktemp)"
   TMP_FILES+=("$ROLE_CREDS_FILE")
-  printf '%s' "$COV_ROLE_CREDENTIALS" > "$ROLE_CREDS_FILE"
+  printf '%s' "$RR_ROLE_CREDENTIALS" > "$ROLE_CREDS_FILE"
 else
-  echo "ERROR: set COV_ROLE_CREDENTIALS (inline JSON) or COV_ROLE_CREDENTIALS_FILE (path)" >&2
+  echo "ERROR: set RR_ROLE_CREDENTIALS (inline JSON) or RR_ROLE_CREDENTIALS_FILE (path)" >&2
   exit 1
 fi
 
@@ -61,10 +61,10 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# ---- 1. pull credentials from the broker -----------------------------------
-echo "==> Requesting pull credentials from broker"
-resp="$(curl -fsS -H "X-License-Key: ${COV_LICENSE_KEY}" "$COV_BROKER_URL")" \
-  || { echo "ERROR: broker request failed (check COV_BROKER_URL and that the key is active)" >&2; exit 1; }
+# ---- 1. pull credentials from the auth service -----------------------------------
+echo "==> Requesting pull credentials from auth service"
+resp="$(curl -fsS -H "X-License-Key: ${RR_LICENSE_KEY}" "$RR_AUTH_URL")" \
+  || { echo "ERROR: auth request failed (check RR_AUTH_URL and that the key is active)" >&2; exit 1; }
 
 REGISTRY="$(jq -re '.registry'   <<<"$resp")"
 REPOSITORY="$(jq -re '.repository' <<<"$resp")"
@@ -87,11 +87,11 @@ case "$TEST_MODE" in
   story)      CMD=(test       --reporter=junit,list) ;;
   smoke)      CMD=(smoke      --reporter=junit,list) ;;
   regression) CMD=(regression --reporter=junit,list) ;;
-  *) echo "ERROR: invalid COV_TEST_MODE: $TEST_MODE (story|smoke|regression)" >&2; exit 1 ;;
+  *) echo "ERROR: invalid RR_TEST_MODE: $TEST_MODE (story|smoke|regression)" >&2; exit 1 ;;
 esac
-if [ -n "${COV_TEST_ARGS:-}" ]; then
+if [ -n "${RR_TEST_ARGS:-}" ]; then
   # shellcheck disable=SC2206
-  EXTRA=($COV_TEST_ARGS)
+  EXTRA=($RR_TEST_ARGS)
   CMD+=("${EXTRA[@]}")
 fi
 
