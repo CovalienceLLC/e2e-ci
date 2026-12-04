@@ -129,6 +129,7 @@ Set these as environment variables to change behaviour:
 | `RR_RESULTS_DIR` | `./e2e-results` | any path |
 | `TEST_BROWSERS` | `chromium` | `chromium`, `firefox`, `webkit` (comma-separated) |
 | `RR_ROLE_CREDENTIALS_FILE` | — | path to a file, instead of inline `RR_ROLE_CREDENTIALS` |
+| `RR_PASS_ENV` | — | comma-separated names of environment variables to forward into the test container, e.g. `S3_UPLOAD_ENABLED,S3_BUCKET,AWS_REGION`. Only the names go on the command line; unset variables are skipped |
 
 ## Results
 

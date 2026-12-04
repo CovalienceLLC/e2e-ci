@@ -25,6 +25,9 @@
 #   RR_RESULTS_DIR   where JUnit lands on the host (default: ./e2e-results)
 #   RR_TEST_ARGS     extra args passed to the test command
 #   TEST_BROWSERS     chromium | firefox | webkit (comma-separated)
+#   RR_PASS_ENV      comma-separated names of environment variables to forward into
+#                    the test container (e.g. S3_UPLOAD_ENABLED,S3_BUCKET,AWS_REGION).
+#                    Only the names go on the command line; unset variables are skipped.
 set -euo pipefail
 
 # ---- inputs ----------------------------------------------------------------
@@ -95,6 +98,21 @@ if [ -n "${RR_TEST_ARGS:-}" ]; then
   CMD+=("${EXTRA[@]}")
 fi
 
+# Forward the variables named in RR_PASS_ENV into the container. Only the NAME goes on
+# the command line (-e NAME), so secret values never show up in the process list or CI log.
+PASS_ENV_ARGS=()
+if [ -n "${RR_PASS_ENV:-}" ]; then
+  IFS=',' read -ra pass_env_names <<<"$RR_PASS_ENV"
+  for name in "${pass_env_names[@]}"; do
+    name="${name// /}"
+    [ -n "$name" ] || continue
+    [[ "$name" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || { echo "ERROR: invalid name in RR_PASS_ENV: $name" >&2; exit 1; }
+    if [ -n "${!name:-}" ]; then
+      PASS_ENV_ARGS+=(-e "$name")
+    fi
+  done
+fi
+
 mkdir -p "$RESULTS_DIR"
 
 echo "==> Running tests (mode: ${TEST_MODE})"
@@ -104,6 +122,7 @@ docker run --rm \
   -e HEADLESS=true \
   -e TEST_BASE_URL="$TEST_BASE_URL" \
   ${TEST_BROWSERS:+-e TEST_BROWSERS="$TEST_BROWSERS"} \
+  ${PASS_ENV_ARGS[@]+"${PASS_ENV_ARGS[@]}"} \
   -e PLAYWRIGHT_JUNIT_OUTPUT_NAME=/app/test-output/junit.xml \
   -v "$ROLE_CREDS_FILE":/app/role_credentials.json:ro \
   -v "$RESULTS_DIR":/app/test-output \
