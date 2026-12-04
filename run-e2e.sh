@@ -28,6 +28,10 @@
 #   RR_PASS_ENV      comma-separated names of environment variables to forward into
 #                    the test container (e.g. S3_UPLOAD_ENABLED,S3_BUCKET,AWS_REGION).
 #                    Only the names go on the command line; unset variables are skipped.
+#   RR_REPORTERS     Playwright reporters (default: junit,list). "config" passes no
+#                    --reporter, so the image's own config reporters (e.g. S3 upload) run.
+#   RR_SAVE_REPORTS  true | false (default: false). When true, the run's report folder
+#                    (report.json, screenshots, videos) is saved to <RR_RESULTS_DIR>/suite-reports.
 set -euo pipefail
 
 # ---- inputs ----------------------------------------------------------------
@@ -38,6 +42,7 @@ set -euo pipefail
 IMAGE_TAG="${RR_IMAGE_TAG:-stable}"
 TEST_MODE="${RR_TEST_MODE:-regression}"
 RESULTS_DIR="${RR_RESULTS_DIR:-$PWD/e2e-results}"
+REPORTERS="${RR_REPORTERS:-junit,list}"
 
 for bin in curl jq docker; do
   command -v "$bin" >/dev/null 2>&1 || { echo "ERROR: missing dependency: $bin" >&2; exit 1; }
@@ -87,11 +92,14 @@ docker pull "$IMAGE"
 
 # ---- 4. run the tests ------------------------------------------------------
 case "$TEST_MODE" in
-  story)      CMD=(test       --reporter=junit,list) ;;
-  smoke)      CMD=(smoke      --reporter=junit,list) ;;
-  regression) CMD=(regression --reporter=junit,list) ;;
+  story)      CMD=(test) ;;
+  smoke)      CMD=(smoke) ;;
+  regression) CMD=(regression) ;;
   *) echo "ERROR: invalid RR_TEST_MODE: $TEST_MODE (story|smoke|regression)" >&2; exit 1 ;;
 esac
+if [ "$REPORTERS" != "config" ]; then
+  CMD+=(--reporter="$REPORTERS")
+fi
 if [ -n "${RR_TEST_ARGS:-}" ]; then
   # shellcheck disable=SC2206
   EXTRA=($RR_TEST_ARGS)
@@ -115,6 +123,13 @@ fi
 
 mkdir -p "$RESULTS_DIR"
 
+# Optionally keep the container's report folder on the host (it is otherwise lost with --rm).
+SAVE_REPORTS_ARGS=()
+if [ "${RR_SAVE_REPORTS:-false}" = "true" ]; then
+  mkdir -p "$RESULTS_DIR/suite-reports"
+  SAVE_REPORTS_ARGS=(-v "$RESULTS_DIR/suite-reports":/app/suite-reports)
+fi
+
 echo "==> Running tests (mode: ${TEST_MODE})"
 set +e
 docker run --rm \
@@ -126,6 +141,7 @@ docker run --rm \
   -e PLAYWRIGHT_JUNIT_OUTPUT_NAME=/app/test-output/junit.xml \
   -v "$ROLE_CREDS_FILE":/app/role_credentials.json:ro \
   -v "$RESULTS_DIR":/app/test-output \
+  ${SAVE_REPORTS_ARGS[@]+"${SAVE_REPORTS_ARGS[@]}"} \
   "$IMAGE" "${CMD[@]}"
 code=$?
 set -e
