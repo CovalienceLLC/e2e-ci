@@ -129,6 +129,9 @@ Set these as environment variables to change behaviour:
 | `RR_RESULTS_DIR` | `./e2e-results` | any path |
 | `TEST_BROWSERS` | `chromium` | `chromium`, `firefox`, `webkit` (comma-separated) |
 | `RR_ROLE_CREDENTIALS_FILE` | — | path to a file, instead of inline `RR_ROLE_CREDENTIALS` |
+| `RR_PASS_ENV` | — | comma-separated names of environment variables to forward into the test container, e.g. `S3_UPLOAD_ENABLED,S3_BUCKET,AWS_REGION`. Only the names go on the command line; unset variables are skipped |
+| `RR_REPORTERS` | `junit,list` | Playwright reporters. `config` passes no `--reporter`, so the image's own config reporters (e.g. S3 upload) run |
+| `RR_SAVE_REPORTS` | `false` | `true` saves the run's report folder (`report.json`, screenshots, videos) to `<RR_RESULTS_DIR>/suite-reports` |
 
 ## Results
 
