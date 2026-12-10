@@ -20,21 +20,26 @@
 #   RR_ROLE_CREDENTIALS_FILE path to a role_credentials.json file
 #
 # Optional environment:
-#   RR_TEST_MODE     all-stories | story | smoke | regression   (default: all-stories)
+#   RR_TEST_MODE     auto | all-stories | story | smoke | regression   (default: auto)
+#                    auto lets the image pick the run from TEST_RUN_MODE: unset runs every
+#                    story (as all-stories does), smoke or regression runs that suite.
 #                    all-stories runs every story, one at a time, in automation order,
 #                    each with its own config — the same as `npm run test:all-stories`.
-#                    It writes one JUnit file per story: junit-<storyId>.xml.
+#   TEST_RUN_MODE    smoke | regression, read in auto mode; leave unset to run every
+#                    story. Forwarded into the container when set.
 #   RR_IMAGE_TAG     image tag to pull             (default: stable)
 #   RR_RESULTS_DIR   where JUnit lands on the host (default: ./e2e-results)
 #   RR_TEST_ARGS     extra args passed to the test command
-#                    (all-stories accepts --stories=<id>,<id> to run only those stories)
+#                    (e.g. --workers=4; all-stories and auto accept --stories=<id>,<id>)
 #   TEST_BROWSERS     chromium | firefox | webkit (comma-separated)
 #   RR_PASS_ENV      comma-separated names of environment variables to forward into
 #                    the test container (e.g. S3_UPLOAD_ENABLED,S3_BUCKET,AWS_REGION).
 #                    Only the names go on the command line; unset variables are skipped.
-#   RR_REPORTERS     Playwright reporters (default: junit,list). "config" passes no
-#                    --reporter, so the image's own config reporters (e.g. S3 upload) run.
-#   RR_SAVE_REPORTS  true | false (default: false). When true, the run's report folder
+#   RR_REPORTERS     Playwright reporters (default: junit,list; config in auto and
+#                    all-stories modes). "config" passes no --reporter, so the image's
+#                    own config reporters (e.g. S3 upload) run.
+#   RR_SAVE_REPORTS  true | false (default: false; true in auto and all-stories modes
+#                    when RR_REPORTERS is unset). When true, the run's report folder
 #                    (report.json, screenshots, videos) is saved to <RR_RESULTS_DIR>/suite-reports.
 set -euo pipefail
 
@@ -44,7 +49,7 @@ set -euo pipefail
 : "${TEST_BASE_URL:?set TEST_BASE_URL (the application under test)}"
 
 IMAGE_TAG="${RR_IMAGE_TAG:-stable}"
-TEST_MODE="${RR_TEST_MODE:-all-stories}"
+TEST_MODE="${RR_TEST_MODE:-auto}"
 RESULTS_DIR="${RR_RESULTS_DIR:-$PWD/e2e-results}"
 REPORTERS="${RR_REPORTERS:-junit,list}"
 
@@ -96,20 +101,27 @@ docker pull "$IMAGE"
 
 # ---- 4. run the tests ------------------------------------------------------
 case "$TEST_MODE" in
+  auto)        CMD=(run) ;;          # the image picks: TEST_RUN_MODE unset -> all stories, smoke, regression
   all-stories) CMD=(all-stories) ;;
   story)       CMD=(test) ;;
   smoke)       CMD=(smoke) ;;
   regression)  CMD=(regression) ;;
-  *) echo "ERROR: invalid RR_TEST_MODE: $TEST_MODE (all-stories|story|smoke|regression)" >&2; exit 1 ;;
+  *) echo "ERROR: invalid RR_TEST_MODE: $TEST_MODE (auto|all-stories|story|smoke|regression)" >&2; exit 1 ;;
 esac
 # all-stories runs one Playwright run per story, so a single junit.xml would keep only the
 # last story: use the image's config reporters, as a local run does, and keep its reports.
-if [ "$TEST_MODE" = "all-stories" ] && [ -z "${RR_REPORTERS:-}" ]; then
+# auto may run every story too (the image's TEST_RUN_MODE decides), so it does the same.
+if { [ "$TEST_MODE" = "all-stories" ] || [ "$TEST_MODE" = "auto" ]; } && [ -z "${RR_REPORTERS:-}" ]; then
   REPORTERS="config"
   RR_SAVE_REPORTS="${RR_SAVE_REPORTS:-true}"
 fi
 if [ "$REPORTERS" != "config" ]; then
   CMD+=(--reporter="$REPORTERS")
+fi
+if [ -n "${RR_TEST_ARGS:-}" ]; then
+  # shellcheck disable=SC2206
+  EXTRA=($RR_TEST_ARGS)
+  CMD+=("${EXTRA[@]}")
 fi
 
 # Forward the variables named in RR_PASS_ENV into the container. Only the NAME goes on
@@ -136,13 +148,14 @@ if [ "${RR_SAVE_REPORTS:-false}" = "true" ]; then
   SAVE_REPORTS_ARGS=(-v "$RESULTS_DIR/suite-reports":/app/suite-reports)
 fi
 
-echo "==> Running tests (mode: ${TEST_MODE})"
+echo "==> Running tests (mode: ${TEST_MODE}${TEST_RUN_MODE:+, TEST_RUN_MODE=${TEST_RUN_MODE}})"
 set +e
 docker run --rm \
   -e CI=true \
   -e HEADLESS=true \
   -e TEST_BASE_URL="$TEST_BASE_URL" \
   ${TEST_BROWSERS:+-e TEST_BROWSERS="$TEST_BROWSERS"} \
+  ${TEST_RUN_MODE:+-e TEST_RUN_MODE} \
   ${PASS_ENV_ARGS[@]+"${PASS_ENV_ARGS[@]}"} \
   -e PLAYWRIGHT_JUNIT_OUTPUT_NAME=/app/test-output/junit.xml \
   -v "$ROLE_CREDS_FILE":/app/role_credentials.json:ro \
@@ -152,8 +165,8 @@ docker run --rm \
 code=$?
 set -e
 
-if [ "$TEST_MODE" = "all-stories" ]; then
-  echo "==> Finished (exit ${code}). Reports in ${RESULTS_DIR}/suite-reports (per story, plus all-stories/)"
+if [ "$REPORTERS" = "config" ]; then
+  echo "==> Finished (exit ${code}). Reports in ${RESULTS_DIR}/suite-reports"
 else
   echo "==> Finished (exit ${code}). JUnit report in ${RESULTS_DIR}/junit.xml"
 fi

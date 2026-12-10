@@ -82,7 +82,7 @@ e2e:
     when: always
     paths: [e2e-results/]
     reports:
-      junit: e2e-results/junit.xml
+      junit: e2e-results/junit.xml   # written by a suite run only: see Results
   # RR_* and TEST_BASE_URL set as masked CI/CD variables
 ```
 
@@ -115,7 +115,7 @@ steps:
     condition: always()
     inputs:
       testResultsFormat: JUnit
-      testResultsFiles: e2e-results/junit.xml
+      testResultsFiles: e2e-results/junit.xml   # written by a suite run only: see Results
 ```
 
 ## Options
@@ -124,19 +124,52 @@ Set these as environment variables to change behaviour:
 
 | Variable | Default | Values |
 |---|---|---|
-| `RR_TEST_MODE` | `regression` | `story`, `smoke`, `regression` |
+| `RR_TEST_MODE` | `auto` | `auto`, `all-stories`, `story`, `smoke`, `regression`. See [Choosing what runs](#choosing-what-runs) |
+| `TEST_RUN_MODE` | — | `smoke`, `regression`, or unset. Read in `auto` mode; forwarded into the test container when set |
+| `RR_TEST_ARGS` | — | extra arguments for the test command, space-separated, e.g. `--workers=4`, or `--stories=107501,107506` to run only those stories (`auto` with no `TEST_RUN_MODE`, and `all-stories`) |
 | `RR_IMAGE_TAG` | `stable` | any published tag |
 | `RR_RESULTS_DIR` | `./e2e-results` | any path |
 | `TEST_BROWSERS` | `chromium` | `chromium`, `firefox`, `webkit` (comma-separated) |
 | `RR_ROLE_CREDENTIALS_FILE` | — | path to a file, instead of inline `RR_ROLE_CREDENTIALS` |
 | `RR_PASS_ENV` | — | comma-separated names of environment variables to forward into the test container, e.g. `S3_UPLOAD_ENABLED,S3_BUCKET,AWS_REGION`. Only the names go on the command line; unset variables are skipped |
-| `RR_REPORTERS` | `junit,list` | Playwright reporters. `config` passes no `--reporter`, so the image's own config reporters (e.g. S3 upload) run |
-| `RR_SAVE_REPORTS` | `false` | `true` saves the run's report folder (`report.json`, screenshots, videos) to `<RR_RESULTS_DIR>/suite-reports` |
+| `RR_REPORTERS` | `junit,list` (`config` in `auto` and `all-stories`) | Playwright reporters. `config` passes no `--reporter`, so the image's own config reporters (e.g. S3 upload) run |
+| `RR_SAVE_REPORTS` | `false` (`true` in `auto` and `all-stories` when `RR_REPORTERS` is unset) | `true` saves the run's report folder (`report.json`, screenshots, videos) to `<RR_RESULTS_DIR>/suite-reports` |
+
+## Choosing what runs
+
+By default (`RR_TEST_MODE=auto`) the test image decides from `TEST_RUN_MODE`:
+
+| `TEST_RUN_MODE` | Runs |
+|---|---|
+| unset (or empty) | every story, one at a time, in the order they were automated, each with its own settings |
+| `smoke` | the tests tagged `@smoke`, across every story |
+| `regression` | the tests tagged `@regression`, across every story |
+
+Set `TEST_RUN_MODE` in the step's environment to pick a suite; leave it out to run
+every story. An empty value counts as unset. Any other value stops the run with an
+error.
+
+The other `RR_TEST_MODE` values name the run outright and ignore `TEST_RUN_MODE`:
+`all-stories`, `smoke`, `regression`, and `story` (a single story, chosen by
+`TEST_STORY_ID`, which you then forward through `RR_PASS_ENV`).
+
+Test images released before `auto` existed do not know it: with one of those, set
+`RR_TEST_MODE` to `smoke`, `regression` or `all-stories`.
 
 ## Results
 
-The suite writes `e2e-results/junit.xml`. Point your CI's test-reporting step at
-it (shown above) to get pass/fail per test in the native UI.
+What the run writes depends on the run:
+
+- **Every story** (`auto` with no `TEST_RUN_MODE`, or `all-stories`): each story is
+  its own test run, so there is no single JUnit file. The HTML reports — one per
+  story plus a combined one under `all-stories/` — are saved to
+  `e2e-results/suite-reports/`. Publish that folder as an artifact.
+- **A suite** (`smoke` or `regression`): with `RR_REPORTERS` at `junit,list`, the
+  suite writes `e2e-results/junit.xml`. Point your CI's test-reporting step at it
+  (shown above) to get pass/fail per test in the native UI. In `auto` mode set
+  `RR_REPORTERS=junit,list` yourself, since `auto` defaults to `config`.
+
+The step's exit code is non-zero when any test fails, in every mode.
 
 ## Notes
 
