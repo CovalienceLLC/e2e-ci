@@ -32,9 +32,11 @@
 #   RR_PASS_ENV      comma-separated names of environment variables to forward into
 #                    the test container (e.g. S3_UPLOAD_ENABLED,S3_BUCKET,AWS_REGION).
 #                    Only the names go on the command line; unset variables are skipped.
-#   RR_REPORTERS     Playwright reporters (default: junit,list). "config" passes no
-#                    --reporter, so the image's own config reporters (e.g. S3 upload) run.
-#   RR_SAVE_REPORTS  true | false (default: false). When true, the run's report folder
+#   RR_REPORTERS     Playwright reporters (default: junit,list; config in auto and
+#                    all-stories modes). "config" passes no --reporter, so the image's
+#                    own config reporters (e.g. S3 upload) run.
+#   RR_SAVE_REPORTS  true | false (default: false; true in auto and all-stories modes
+#                    when RR_REPORTERS is unset). When true, the run's report folder
 #                    (report.json, screenshots, videos) is saved to <RR_RESULTS_DIR>/suite-reports.
 set -euo pipefail
 
@@ -136,13 +138,14 @@ if [ "${RR_SAVE_REPORTS:-false}" = "true" ]; then
   SAVE_REPORTS_ARGS=(-v "$RESULTS_DIR/suite-reports":/app/suite-reports)
 fi
 
-echo "==> Running tests (mode: ${TEST_MODE})"
+echo "==> Running tests (mode: ${TEST_MODE}${TEST_RUN_MODE:+, TEST_RUN_MODE=${TEST_RUN_MODE}})"
 set +e
 docker run --rm \
   -e CI=true \
   -e HEADLESS=true \
   -e TEST_BASE_URL="$TEST_BASE_URL" \
   ${TEST_BROWSERS:+-e TEST_BROWSERS="$TEST_BROWSERS"} \
+  ${TEST_RUN_MODE:+-e TEST_RUN_MODE} \
   ${PASS_ENV_ARGS[@]+"${PASS_ENV_ARGS[@]}"} \
   -e PLAYWRIGHT_JUNIT_OUTPUT_NAME=/app/test-output/junit.xml \
   -v "$ROLE_CREDS_FILE":/app/role_credentials.json:ro \
