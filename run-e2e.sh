@@ -9,8 +9,8 @@
 # bash, curl, jq and docker.
 #
 # It asks the auth service for short-lived pull credentials using the client's license
-# key, logs in, pulls the client's image, and runs the tests — writing a JUnit
-# report to a results folder the CI can publish.
+# key, logs in, pulls the client's image, and runs the tests — writing JUnit
+# reports to a results folder the CI can publish.
 #
 # Required environment:
 #   RR_AUTH_URL        the auth Function URL
@@ -20,10 +20,14 @@
 #   RR_ROLE_CREDENTIALS_FILE path to a role_credentials.json file
 #
 # Optional environment:
-#   RR_TEST_MODE     story | smoke | regression   (default: regression)
+#   RR_TEST_MODE     all-stories | story | smoke | regression   (default: all-stories)
+#                    all-stories runs every story, one at a time, in automation order,
+#                    each with its own config — the same as `npm run test:all-stories`.
+#                    It writes one JUnit file per story: junit-<storyId>.xml.
 #   RR_IMAGE_TAG     image tag to pull             (default: stable)
 #   RR_RESULTS_DIR   where JUnit lands on the host (default: ./e2e-results)
 #   RR_TEST_ARGS     extra args passed to the test command
+#                    (all-stories accepts --stories=<id>,<id> to run only those stories)
 #   TEST_BROWSERS     chromium | firefox | webkit (comma-separated)
 #   RR_PASS_ENV      comma-separated names of environment variables to forward into
 #                    the test container (e.g. S3_UPLOAD_ENABLED,S3_BUCKET,AWS_REGION).
@@ -40,7 +44,7 @@ set -euo pipefail
 : "${TEST_BASE_URL:?set TEST_BASE_URL (the application under test)}"
 
 IMAGE_TAG="${RR_IMAGE_TAG:-stable}"
-TEST_MODE="${RR_TEST_MODE:-regression}"
+TEST_MODE="${RR_TEST_MODE:-all-stories}"
 RESULTS_DIR="${RR_RESULTS_DIR:-$PWD/e2e-results}"
 REPORTERS="${RR_REPORTERS:-junit,list}"
 
@@ -92,18 +96,20 @@ docker pull "$IMAGE"
 
 # ---- 4. run the tests ------------------------------------------------------
 case "$TEST_MODE" in
-  story)      CMD=(test) ;;
-  smoke)      CMD=(smoke) ;;
-  regression) CMD=(regression) ;;
-  *) echo "ERROR: invalid RR_TEST_MODE: $TEST_MODE (story|smoke|regression)" >&2; exit 1 ;;
+  all-stories) CMD=(all-stories) ;;
+  story)       CMD=(test) ;;
+  smoke)       CMD=(smoke) ;;
+  regression)  CMD=(regression) ;;
+  *) echo "ERROR: invalid RR_TEST_MODE: $TEST_MODE (all-stories|story|smoke|regression)" >&2; exit 1 ;;
 esac
+# all-stories runs one Playwright run per story, so a single junit.xml would keep only the
+# last story: use the image's config reporters, as a local run does, and keep its reports.
+if [ "$TEST_MODE" = "all-stories" ] && [ -z "${RR_REPORTERS:-}" ]; then
+  REPORTERS="config"
+  RR_SAVE_REPORTS="${RR_SAVE_REPORTS:-true}"
+fi
 if [ "$REPORTERS" != "config" ]; then
   CMD+=(--reporter="$REPORTERS")
-fi
-if [ -n "${RR_TEST_ARGS:-}" ]; then
-  # shellcheck disable=SC2206
-  EXTRA=($RR_TEST_ARGS)
-  CMD+=("${EXTRA[@]}")
 fi
 
 # Forward the variables named in RR_PASS_ENV into the container. Only the NAME goes on
@@ -146,5 +152,9 @@ docker run --rm \
 code=$?
 set -e
 
-echo "==> Finished (exit ${code}). JUnit report in ${RESULTS_DIR}/junit.xml"
+if [ "$TEST_MODE" = "all-stories" ]; then
+  echo "==> Finished (exit ${code}). Reports in ${RESULTS_DIR}/suite-reports (per story, plus all-stories/)"
+else
+  echo "==> Finished (exit ${code}). JUnit report in ${RESULTS_DIR}/junit.xml"
+fi
 exit "$code"
